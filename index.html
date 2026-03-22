@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Tool TXT Pro</title>
+<style>
+body { font-family: Arial; padding: 20px; background: #f5f5f5; }
+button { padding: 10px 15px; margin: 5px; cursor: pointer; }
+input { padding: 5px; }
+#log {
+    white-space: pre-wrap;
+    background: #000;
+    color: #0f0;
+    padding: 10px;
+    height: 180px;
+    overflow: auto;
+}
+progress { width: 100%; height: 20px; }
+</style>
+</head>
+
+<body>
+
+<h2>Tool TXT PRO</h2>
+
+<button onclick="pickInput()">📂 Chọn INPUT</button>
+<button onclick="pickOutput()">💾 Chọn OUTPUT</button>
+
+<h3>Thay thế ký tự</h3>
+<input id="find" value="'">
+<input id="replace" value='"'>
+
+<br><br>
+
+<button onclick="processAll()">⚙️ Xử lý file</button>
+<button onclick="mergeFiles()">📚 Ghép TXT</button>
+
+<h3>Tiến trình</h3>
+<progress id="bar" value="0" max="100"></progress>
+<div id="percent">0%</div>
+
+<h3>Log</h3>
+<div id="log"></div>
+
+<script>
+let inputDir, outputDir;
+
+function log(msg){
+    document.getElementById("log").innerText += msg + "\n";
+}
+
+function setProgress(p){
+    document.getElementById("bar").value = p;
+    document.getElementById("percent").innerText = p + "%";
+}
+
+// ===== CHỌN FOLDER =====
+async function pickInput(){
+    inputDir = await window.showDirectoryPicker();
+    log("✔ Đã chọn INPUT");
+}
+
+async function pickOutput(){
+    outputDir = await window.showDirectoryPicker();
+    log("✔ Đã chọn OUTPUT");
+}
+
+// ===== XỬ LÝ NỘI DUNG =====
+function cleanText(text){
+    text = text.replace(/\r/g,"");
+
+    // Xóa đầu
+    text = text.replace(/^[\s\S]*?(Chương\s*\d+\s*:)/i, "$1");
+
+    // Xóa "Hết tập"
+    text = text.replace(/Hết\s*tập.*$/i, "");
+
+    // Căn lề trái
+    text = text.replace(/^[ \t]+/gm, "");
+
+    // Chuẩn khoảng cách
+    text = text.replace(/\n{3,}/g,"\n\n");
+
+    // Thay thế
+    let find = document.getElementById("find").value;
+    let replace = document.getElementById("replace").value;
+
+    if(find){
+        let reg = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),"g");
+        text = text.replace(reg, replace);
+    }
+
+    return text.trim();
+}
+
+// ===== XỬ LÝ HÀNG LOẠT =====
+async function processAll(){
+    if(!inputDir || !outputDir){
+        alert("Chọn folder trước!");
+        return;
+    }
+
+    let files = [];
+    for await (const f of inputDir.values()){
+        if(f.kind==="file" && f.name.endsWith(".txt")){
+            files.push(f);
+        }
+    }
+
+    let total = files.length;
+    let done = 0;
+
+    for(const f of files){
+        let file = await f.getFile();
+        let text = await file.text();
+
+        let newText = cleanText(text);
+
+        let out = await outputDir.getFileHandle(f.name,{create:true});
+        let w = await out.createWritable();
+        await w.write(newText);
+        await w.close();
+
+        done++;
+        let percent = Math.floor(done/total*100);
+        setProgress(percent);
+
+        log("✔ Xong: " + f.name);
+    }
+
+    log("🎉 Hoàn tất xử lý!");
+}
+
+// ===== GHÉP FILE =====
+async function mergeFiles(){
+    if(!inputDir || !outputDir){
+        alert("Chọn folder trước!");
+        return;
+    }
+
+    let files = [];
+
+    for await (const f of inputDir.values()){
+        if(f.kind==="file" && f.name.endsWith(".txt")){
+            files.push(f);
+        }
+    }
+
+    // Sắp xếp theo tên
+    files.sort((a,b)=> a.name.localeCompare(b.name, undefined, {numeric:true}));
+
+    let total = files.length;
+    let done = 0;
+    let finalText = "";
+
+    for(const f of files){
+        let file = await f.getFile();
+        let text = await file.text();
+
+        text = cleanText(text);
+
+        // Chuẩn format chương
+        text = text.replace(/(Chương\s*\d+\s*:.*)/gi, "\n$1\n");
+
+        text = text.trim();
+
+        finalText += text + "\n\n\n"; // 2 dòng trống giữa chương
+
+        done++;
+        let percent = Math.floor(done/total*100);
+        setProgress(percent);
+
+        log("📘 Ghép: " + f.name);
+    }
+
+    finalText = finalText.replace(/\n{4,}/g,"\n\n\n");
+
+    // Lưu file
+    let out = await outputDir.getFileHandle("merged.txt",{create:true});
+    let w = await out.createWritable();
+    await w.write(finalText.trim());
+    await w.close();
+
+    log("🎉 Đã ghép xong -> merged.txt");
+}
+</script>
+
+</body>
+</html>
